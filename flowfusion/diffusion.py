@@ -307,7 +307,8 @@ class ScoreModel(torch.nn.Module):
         Returns
         -------
         x_dot : torch.Tensor
-            Time derivative of x.
+            Time derivative of x. Returned as a one-element tuple `(x_dot,)`
+            if `self.prob` is `False`, matching the tuple ODE state.
         divergence : torch.Tensor, optional
             Time derivative of p(x). Only returned if `self.prob` is `True`.
 
@@ -537,7 +538,10 @@ class ScoreModel(torch.nn.Module):
         if self.prob is True:
             return x_dot, divergence.view(batchsize, 1)
         else:
-            return x_dot
+            # return a tuple to match the tuple state (z,) passed to odeint by
+            # sample_ode_from_base; a bare tensor makes torchdiffeq's _TupleFunc
+            # iterate over the batch dimension row by row (same result, much slower)
+            return (x_dot,)
 
     @torch.no_grad()
     def sample_sde(self, shape, conditional=None, steps=100):
