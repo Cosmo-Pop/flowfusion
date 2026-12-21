@@ -321,6 +321,17 @@ class ScoreModel(torch.nn.Module):
         x = states[0]
         batchsize = x.shape[0]
 
+        # Without the density only the drift is needed, and it is evaluated in
+        # the caller's gradient mode. Enabling gradients here would record a
+        # graph at every solver evaluation that nothing reads: sampling runs
+        # under no_grad, and torchdiffeq's adjoint enables gradients itself
+        # where it differentiates the drift.
+        if self.prob is not True:
+            # return a tuple to match the tuple state (z,) passed to odeint by
+            # sample_ode_from_base; a bare tensor makes torchdiffeq's _TupleFunc
+            # iterate over the batch dimension row by row (same result, much slower)
+            return (self.ode_drift(t, x, conditional=self.conditional),)
+
         # compute derivatives of x
         with torch.set_grad_enabled(True):
             x.requires_grad_(True)
@@ -535,13 +546,7 @@ class ScoreModel(torch.nn.Module):
                     in_dims = (0, 0) if self.conditional is not None else (0, None)
                     divergence = torch.vmap(get_trace_of_jacobian, in_dims=in_dims)(x, self.conditional)
 
-        if self.prob is True:
-            return x_dot, divergence.view(batchsize, 1)
-        else:
-            # return a tuple to match the tuple state (z,) passed to odeint by
-            # sample_ode_from_base; a bare tensor makes torchdiffeq's _TupleFunc
-            # iterate over the batch dimension row by row (same result, much slower)
-            return (x_dot,)
+        return x_dot, divergence.view(batchsize, 1)
 
     @torch.no_grad()
     def sample_sde(self, shape, conditional=None, steps=100):
